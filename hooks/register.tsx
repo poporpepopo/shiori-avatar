@@ -18,13 +18,14 @@ const DIZZY_TOOLS = 40
 const DESKTOP_SIZE = 80
 const DESKTOP_SCALE = 4
 const DEFAULT_COLOR = 0x01000000
+const BLINK_MS = 140
 const SPECIAL_AFTER_REPLY = 1 / 20
 const SPECIAL_INSTEAD = 1 / 3
 
 const face = atom(
   { plugin: 'shiori-avatar', key: 'face' } as const,
-  { picture: 'smile_0', label: 'いつでもどうぞ' } as Face,
-  { shape: 'face-2' },
+  { picture: 'smile_0', label: 'いつでもどうぞ', blink: true } as Face,
+  { shape: 'face-3' },
 )
 
 const LABEL: Record<Mood, string> = {
@@ -73,20 +74,23 @@ function busyMood(tool: string): Mood {
 }
 
 // assets/cells/manifest.json, written with the cells: how many pictures each
-// mood has (<mood>_<index>_<width>.txt).
-type Manifest = { counts: Record<Mood, number> }
+// mood has (<mood>_<index>_<width>.txt) and which of them have a blink frame
+// (<mood>_<index>b_<width>.txt).
+type Manifest = { counts: Record<Mood, number>; blinks?: Partial<Record<Mood, number[]>> }
 
 const files = new Map<string, string>()
 const pictures = new Map<string, string>()
 const picked = new Map<Mood, number>()
 let manifest: Manifest | undefined
 let shown: Mood | undefined
+let mounted: { picture: string; width: number; blink: boolean } | undefined
 let errors = 0
 let denials = 0
 let tools = 0
 let lastFailed = false
 let thanked = false
 let sleepTimer: Timer | undefined
+let blinkTimer: Timer | undefined
 
 async function load($: EngineInterface, path: string): Promise<string> {
   const hit = files.get(path)
@@ -145,7 +149,7 @@ const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)]
 async function setMood($: EngineInterface, next: Mood, special?: Special): Promise<void> {
   if (special !== undefined) {
     shown = undefined
-    await update($, face, () => ({ picture: `sp_${special}`, label: SPECIAL_LABEL[special] }))
+    await update($, face, () => ({ picture: `sp_${special}`, label: SPECIAL_LABEL[special], blink: false }))
     return
   }
   if (next === shown) return
@@ -156,7 +160,34 @@ async function setMood($: EngineInterface, next: Mood, special?: Special): Promi
   if (count > 1 && index === last) index = (index + 1 + Math.floor(Math.random() * (count - 1))) % count
   picked.set(next, index)
   shown = next
-  await update($, face, () => ({ picture: `${next}_${index}`, label: LABEL[next] }))
+  const blink = (m.blinks?.[next] ?? []).includes(index)
+  await update($, face, () => ({ picture: `${next}_${index}`, label: LABEL[next], blink }))
+}
+
+// Blinks by repainting the mounted Raster (terminal only): closed for a moment,
+// then open again, unless a redraw has put another picture there meanwhile.
+async function blink($: EngineInterface): Promise<void> {
+  const at = mounted
+  if (at === undefined || !at.blink) return
+  const closed = await load($, `cells/${at.picture}b_${at.width}.txt`)
+  const open = await load($, `cells/${at.picture}_${at.width}.txt`)
+  const times = chance(1 / 6) ? 2 : 1
+  for (let i = 0; i < times; i++) {
+    if (mounted !== at) return
+    const r = await $.ui.blit({ requestId: PANE, key: 'face', cells: closed })
+    if (r.deny !== undefined) return
+    await $.clock.sleep(BLINK_MS)
+    if (mounted !== at) return
+    await $.ui.blit({ requestId: PANE, key: 'face', cells: open })
+    if (i + 1 < times) await $.clock.sleep(BLINK_MS * 1.5)
+  }
+}
+
+function scheduleBlink($: EngineInterface): void {
+  blinkTimer?.cancel()
+  blinkTimer = $.clock.after(2500 + Math.random() * 4500, () => {
+    void blink($).catch(() => {}).finally(() => scheduleBlink($))
+  })
 }
 
 export const register: Register = on => {
@@ -165,6 +196,7 @@ export const register: Register = on => {
     void $.ui.open({ id: PANE, title: TITLE })
     shown = undefined
     await setMood($, 'wave')
+    scheduleBlink($)
 
     return next(e)
   })
@@ -237,7 +269,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { picture: name, label } = await read($, face)
+    const { picture: name, label, blink } = await read($, face)
 
     if (e.surface === 'terminal') {
       const { Box, Text, Raster } = $.ui.resolve(e)
@@ -245,6 +277,7 @@ export const register: Register = on => {
       const rows = e.viewport?.rows ?? 26
       const width = SIZES.find(w => w <= cols && w / 2 + 1 <= rows) ?? 36
       const cells = await load($, `cells/${name}_${width}.txt`)
+      mounted = { picture: name, width, blink }
       return (
         <Box flexDirection="column" alignItems="center">
           <Raster key="face" columns={width} rows={width / 2} cells={cells} />
@@ -254,6 +287,7 @@ export const register: Register = on => {
     }
 
     const { Box, Text, Image } = $.ui.resolve(e)
+    mounted = undefined
     let rgba = pictures.get(name)
     if (rgba === undefined) {
       rgba = cellsToRgba(await load($, `cells/${name}_${DESKTOP_SIZE}.txt`), DESKTOP_SIZE)
