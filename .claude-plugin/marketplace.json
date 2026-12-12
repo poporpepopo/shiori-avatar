@@ -1,0 +1,5 @@
+{
+  "name": "shiori-avatar",
+  "owner": { "name": "poporpepopo" },
+  "plugins": [{ "name": "shiori-avatar", "source": "./" }]
+}
