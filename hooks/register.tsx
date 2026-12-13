@@ -14,6 +14,7 @@ const TITLE = '詩織'
 const SLEEP_AFTER_MS = 10 * 60 * 1000
 const LONG_TURN_MS = 3 * 60 * 1000
 const SIZES = [80, 64, 48, 36]
+const SMALLEST = 36
 const DIZZY_TOOLS = 40
 const DESKTOP_SIZE = 80
 const DESKTOP_SCALE = 4
@@ -202,7 +203,8 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'avatar' }, async $ => {
-    await $.ui.open({ id: PANE, title: TITLE })
+    const opened = await $.ui.open({ id: PANE, title: TITLE })
+    if (!opened.isPlaced) return { text: `アバターパネルはまだ表示できません(${opened.reason})。` }
 
     return { text: 'アバターパネルを開きました。' }
   })
@@ -273,17 +275,31 @@ export const register: Register = on => {
 
     if (e.surface === 'terminal') {
       const { Box, Text, Raster } = $.ui.resolve(e)
-      const cols = e.viewport?.columns ?? 50
-      const rows = e.viewport?.rows ?? 26
-      const width = SIZES.find(w => w <= cols && w / 2 + 1 <= rows) ?? 36
-      const cells = await load($, `cells/${name}_${width}.txt`)
-      mounted = { picture: name, width, blink }
-      return (
-        <Box flexDirection="column" alignItems="center">
-          <Raster key="face" columns={width} rows={width / 2} cells={cells} />
-          <Text color="#D97757" bold>{label}</Text>
-        </Box>
-      )
+      // The pane's own body, not the whole terminal: a picture wider than the
+      // body is clipped away. The label takes one row under the picture.
+      const cols = e.props.bodyColumns ?? e.viewport?.columns ?? 50
+      const rows = e.props.scroll?.bodyRows ?? e.viewport?.rows ?? 26
+      const width = SIZES.find(w => w <= cols && w / 2 + 1 <= rows) ?? SMALLEST
+      try {
+        let picture = name
+        let cells: string
+        try {
+          cells = await load($, `cells/${picture}_${width}.txt`)
+        } catch {
+          picture = 'smile_0'
+          cells = await load($, `cells/${picture}_${width}.txt`)
+        }
+        mounted = { picture, width, blink: blink && picture === name }
+        return (
+          <Box flexDirection="column" alignItems="center">
+            <Raster key="face" columns={width} rows={width / 2} cells={cells} />
+            <Text color="#D97757" bold>{label}</Text>
+          </Box>
+        )
+      } catch (err) {
+        mounted = undefined
+        return <Text color="#D97757">絵を読み込めませんでした: {String(err)}</Text>
+      }
     }
 
     const { Box, Text, Image } = $.ui.resolve(e)
