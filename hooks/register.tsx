@@ -15,10 +15,9 @@ const SLEEP_AFTER_MS = 10 * 60 * 1000
 const LONG_TURN_MS = 3 * 60 * 1000
 const SIZES = [80, 64, 48, 36]
 const SMALLEST = 36
-// The dock's width in the terminal: the picture's width, kept in the store
-// (`/avatar 36` etc.). The person dragging the dock still wins.
-const SIZE_KEY = 'size'
-const DEFAULT_SIZE = 48
+// The dock's width asked for in the terminal. A width Claude Code keeps for
+// docked panes (the person's own, shared by every pane) wins over it.
+const DOCK_COLUMNS = 48
 const DIZZY_TOOLS = 40
 const DESKTOP_SIZE = 80
 const DESKTOP_SCALE = 4
@@ -195,13 +194,8 @@ async function blink($: EngineInterface): Promise<void> {
   }
 }
 
-async function paneSize($: EngineInterface): Promise<number> {
-  const stored = Number(await $.store.get(SIZE_KEY).catch(() => undefined))
-  return SIZES.includes(stored) ? stored : DEFAULT_SIZE
-}
-
 async function openPane($: EngineInterface) {
-  return $.ui.open({ id: PANE, title: TITLE, columns: await paneSize($) })
+  return $.ui.open({ id: PANE, title: TITLE, columns: DOCK_COLUMNS })
 }
 
 function scheduleBlink($: EngineInterface): void {
@@ -213,11 +207,7 @@ function scheduleBlink($: EngineInterface): void {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({
-      name: 'avatar',
-      description: '詩織のアバターパネルを開く(数字を付けると大きさを変える)',
-      argumentHint: '[36|48|64|80]',
-    })
+    await $.command.register({ name: 'avatar', description: '詩織のアバターパネルを開く' })
     void openPane($)
     shown = undefined
     await setMood($, 'wave')
@@ -226,18 +216,11 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'avatar' }, async ($, e) => {
-    const arg = e.args.trim()
-    let size: number | undefined
-    if (arg !== '') {
-      size = Number(arg)
-      if (!SIZES.includes(size)) return { text: `大きさは ${[...SIZES].reverse().join(' / ')} のどれかで指定してください。` }
-      await $.store.set(SIZE_KEY, size)
-    }
+  on('command.run', { command: 'avatar' }, async $ => {
     const opened = await openPane($)
     if (!opened.isPlaced) return { text: `アバターパネルはまだ表示できません(${opened.reason})。` }
 
-    return { text: size === undefined ? 'アバターパネルを開きました。' : `アバターの大きさを ${size} にしました。` }
+    return { text: 'アバターパネルを開きました。' }
   })
 
   on('prompt.submit', async ($, e, next) => {
