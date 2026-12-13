@@ -1,6 +1,5 @@
 {
   "name": "shiori-avatar",
-  "version": "0.1.0",
   "description": "Claude Code 用の非公式アバター mod。ドット絵の司書さん「詩織」をチャット横のパネルに表示し、作業状況で表情を切り替える",
   "author": { "name": "poporpepopo" },
   "license": "MIT",

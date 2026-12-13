@@ -32,6 +32,12 @@ claude plugin install shiori-avatar --marketplace poporpepopo/shiori-avatar
 
 デスクトップアプリ(`/plugin` が使えない場合): プロンプト欄の横の + → Plugins → Add marketplace に `poporpepopo/shiori-avatar` を入れ、Add plugin を選ぶ。
 
+## 更新
+
+- このマーケットプレイスは公式ではないので、自動更新は初めオフになっている。自動で受け取るには `/plugin` → Marketplaces → shiori-avatar で auto-update をオンにする。セッションが始まってしばらくすると裏で新しい版を取ってきて、`/reload-plugins` か次の起動で切り替わる
+- 手で更新するには `/plugin` → Installed → shiori-avatar → Update now。シェルからは `claude plugin update shiori-avatar@shiori-avatar`
+- `plugin.json` に `version` を書いていないので、リポジトリに新しいコミットが入るたびに新しい版として扱われる
+
 ## 使い方
 
 - 端末の幅が 144 桁以上あれば、セッション開始時にパネルが自動で開く。狭いときは `/avatar` で開く(開けないときは理由を返す)
