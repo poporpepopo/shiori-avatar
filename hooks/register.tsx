@@ -105,18 +105,27 @@ async function load($: EngineInterface, path: string): Promise<string> {
   return data
 }
 
+// Each cell is a quadrant block: 2×2 dots, those the glyph covers in fg and
+// the rest in bg (bits: 1 upper left, 2 upper right, 4 lower left, 8 lower right).
+const QUAD_MASK = new Map<number, number>([
+  [0x2598, 1], [0x259d, 2], [0x2580, 3], [0x2596, 4], [0x258c, 5], [0x259e, 6], [0x259b, 7], [0x2597, 8],
+  [0x259a, 9], [0x2590, 10], [0x259c, 11], [0x2584, 12], [0x2599, 13], [0x259f, 14], [0x2588, 15],
+])
+
 // The desktop cannot draw a Raster, so the same cells are unpacked into RGBA
-// pixels (one cell holds two pixels: ▀ is fg over bg, ▄ is fg at the bottom)
-// and each pixel is scaled up so the desktop's fitting keeps the dots crisp.
+// pixels: a cell DESKTOP_SCALE pixels wide and twice that tall, so each of
+// its dots is half as wide as it is tall, as in the terminal.
 function cellsToRgba(cells: string, width: number): string {
   const words = new Uint32Array(Uint8Array.fromBase64(cells).buffer)
   const side = width * DESKTOP_SCALE
+  const dotW = DESKTOP_SCALE / 2
+  const dotH = DESKTOP_SCALE
   const out = new Uint8Array(side * side * 4)
-  const paint = (x: number, y: number, color: number) => {
+  const paint = (left: number, top: number, color: number) => {
     if (color === DEFAULT_COLOR) return
-    for (let dy = 0; dy < DESKTOP_SCALE; dy++) {
-      for (let dx = 0; dx < DESKTOP_SCALE; dx++) {
-        const i = ((y * DESKTOP_SCALE + dy) * side + x * DESKTOP_SCALE + dx) * 4
+    for (let y = top; y < top + dotH; y++) {
+      for (let x = left; x < left + dotW; x++) {
+        const i = (y * side + x) * 4
         out[i] = (color >> 16) & 255
         out[i + 1] = (color >> 8) & 255
         out[i + 2] = color & 255
@@ -125,16 +134,14 @@ function cellsToRgba(cells: string, width: number): string {
     }
   }
   for (let row = 0; row < width / 2; row++) {
-    for (let x = 0; x < width; x++) {
-      const k = (row * width + x) * 3
-      const glyph = words[k] ?? 0x20
+    for (let col = 0; col < width; col++) {
+      const k = (row * width + col) * 3
+      const mask = QUAD_MASK.get(words[k] ?? 0x20)
+      if (mask === undefined) continue
       const fg = words[k + 1] ?? DEFAULT_COLOR
       const bg = words[k + 2] ?? DEFAULT_COLOR
-      if (glyph === 0x2580) {
-        paint(x, 2 * row, fg)
-        paint(x, 2 * row + 1, bg)
-      } else if (glyph === 0x2584) {
-        paint(x, 2 * row + 1, fg)
+      for (let dot = 0; dot < 4; dot++) {
+        paint(col * DESKTOP_SCALE + (dot % 2) * dotW, row * 2 * DESKTOP_SCALE + Math.floor(dot / 2) * dotH, (mask >> dot) & 1 ? fg : bg)
       }
     }
   }
