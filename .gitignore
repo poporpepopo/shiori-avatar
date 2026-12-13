@@ -3,3 +3,6 @@
 *.jpeg
 *.gif
 *.webp
+
+# README の表示例だけは入れる
+!docs/screenshot.png
