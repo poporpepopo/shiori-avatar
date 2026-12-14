@@ -1,0 +1,32 @@
+{
+  "model": "Aratako/Irodori-TTS-v5-Small",
+  "voice": {"caption": "明るく澄んだ響きを持つ、やや高めの若い女性の声。柔らかく、かすかに息が混じる。", "style": "穏やかで丁寧な、やさしい話し方。落ち着いた中程度のテンポで、はっきりと発音する。", "text": "[gentle, warm]こんにちは、詩織です。今日もよろしくお願いします。[pause][surprised]あれ、エラーですね。[calm]ちょっと調べてみます。", "seed": 11},
+  "style": "穏やかで丁寧な、やさしい話し方。",
+  "speaker_scale": 4.0,
+  "candidates": 2,
+  "deess_db": 7,
+  "lines": [
+    {"file": "wave_morning", "text": "[gentle, warm]おはようございます。今日もよろしくお願いします。", "seed": 1000, "take": 1},
+    {"file": "wave_day", "text": "[gentle, warm]こんにちは。今日もよろしくお願いします。", "seed": 1001, "take": 1},
+    {"file": "wave_evening", "text": "[gentle, warm]こんばんは。今日もよろしくお願いします。", "seed": 1002, "take": 1},
+    {"file": "smile_1", "text": "[gentle, satisfied]できました。", "seed": 1003, "take": 1},
+    {"file": "smile_2", "text": "[gentle, polite]お待たせしました。", "seed": 1004, "take": 1},
+    {"file": "excited_1", "text": "[cheerful, relieved]終わりました。[soft exhale]お疲れさまでした。", "seed": 1005, "take": 1},
+    {"file": "surprised_1", "text": "[surprised]あれ？", "seed": 1006, "take": 1},
+    {"file": "surprised_2", "text": "[sharp gasp]あっ……。", "seed": 1007, "take": 1},
+    {"file": "cry_1", "text": "[tearful, trembling]どうしても、うまくいきません……。", "seed": 1008, "take": 1},
+    {"file": "relieved_1", "text": "[soft exhale][relieved]よかった、うまくいきました。", "seed": 1009, "take": 1},
+    {"file": "nervous_1", "text": "[flustered]あっ、すみません。", "seed": 1010, "take": 1},
+    {"file": "sad_1", "text": "[dejected, quiet]わかりました……。", "seed": 1011, "take": 1},
+    {"file": "dizzy_1", "text": "[dazed, woozy]目が回りそうです……。", "seed": 1012, "take": 1},
+    {"file": "pout_1", "text": "[pouting, sulky]むう、途中だったのに。", "seed": 1013, "take": 1},
+    {"file": "blush_1", "text": "[soft breathy giggle]えへへ、[shy]どういたしまして。", "seed": 1014, "take": 1},
+    {"file": "sleepy_1", "text": "[yawning]ふぁ……[sleepy, drowsy]少し眠くなってきました。", "seed": 1015, "take": 1},
+    {"file": "tea", "text": "[gentle, warm]お茶にしませんか。", "seed": 1016, "take": 1},
+    {"file": "cat", "text": "[delighted, soft]あ、ねこさん。", "seed": 1017, "take": 1},
+    {"file": "cookie", "text": "[cheerful, gentle]クッキー、いかがですか。", "seed": 1018, "take": 1},
+    {"file": "flower", "text": "[soft inhalation][dreamy, soft]いい香り……。", "seed": 1019, "take": 1},
+    {"file": "stretch", "text": "[relaxed]ちょっと、ひと休み。", "seed": 1020, "take": 1},
+    {"file": "nap", "text": "[sleepy, soft breathing]すう……すう……。", "seed": 1021, "take": 1}
+  ]
+}

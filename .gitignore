@@ -3,6 +3,8 @@
 *.jpeg
 *.gif
 *.webp
+*.wav
+*.mp3
 
 # README の表示例だけは入れる
 !docs/screenshot.png

@@ -25,6 +25,11 @@ const DEFAULT_COLOR = 0x01000000
 const BLINK_MS = 140
 const SPECIAL_AFTER_REPLY = 1 / 20
 const SPECIAL_INSTEAD = 1 / 3
+// Voice: off until `/avatar voice on`. A line after a plain reply is said now
+// and then, not every time; lines keep apart and each is said once a turn.
+const VOICE_AFTER_REPLY = 1 / 3
+const VOICE_GAP_MS = 4000
+const VOICE_TIMEOUT_MS = 20_000
 
 const face = atom(
   { plugin: 'shiori-avatar', key: 'face' } as const,
@@ -67,6 +72,42 @@ const BREAKS: Special[] = ['tea', 'cat', 'cookie', 'flower']
 
 const AFTER_REPLY: Mood[] = ['smile', 'smile', 'smile', 'laugh', 'wink', 'smug']
 const THANKS = /ありがと|感謝|助か|thanks|thank you|すごい|天才|最高/i
+// The voice files a mood says: <stem>*.wav in the person's own voice folder
+// (see VOICE_DIR). Moods missing here (reading, thinking, ...) change too
+// often to speak.
+const VOICE_OF: Partial<Record<Mood, string>> = {
+  smile: 'smile_',
+  laugh: 'smile_',
+  wink: 'smile_',
+  smug: 'smile_',
+  excited: 'excited_',
+  surprised: 'surprised_',
+  cry: 'cry_',
+  relieved: 'relieved_',
+  nervous: 'nervous_',
+  sad: 'sad_',
+  dizzy: 'dizzy_',
+  pout: 'pout_',
+  blush: 'blush_',
+  sleepy: 'sleepy_',
+}
+const AFTER_REPLY_VOICE = 'smile_'
+const VOICE_DIR = '~/.claude/shiori-avatar/voice'
+
+// One file matching SHIORI_VOICE (a -Filter pattern), picked at random and
+// played to its end; nothing when there is none.
+const PLAY_WINDOWS = [
+  "$d = Join-Path $env:USERPROFILE '.claude\\shiori-avatar\\voice'",
+  '$f = Get-ChildItem -LiteralPath $d -Filter $env:SHIORI_VOICE -File -ErrorAction SilentlyContinue | Get-Random',
+  'if ($f) { (New-Object System.Media.SoundPlayer $f.FullName).PlaySync() }',
+].join('; ')
+const COUNT_WINDOWS = [
+  "$d = Join-Path $env:USERPROFILE '.claude\\shiori-avatar\\voice'",
+  '@(Get-ChildItem -LiteralPath $d -Filter *.wav -File -ErrorAction SilentlyContinue).Count',
+].join('; ')
+const PLAY_MACOS = 'f=$(ls "$HOME/.claude/shiori-avatar/voice/"$SHIORI_VOICE 2>/dev/null | sort -R | head -n 1); [ -n "$f" ] && afplay "$f"'
+const COUNT_MACOS = 'ls "$HOME/.claude/shiori-avatar/voice/"*.wav 2>/dev/null | wc -l'
+
 const READING = new Set(['Read', 'Grep', 'Glob'])
 const WRITING = new Set(['Edit', 'Write', 'NotebookEdit'])
 
@@ -95,6 +136,11 @@ let lastFailed = false
 let thanked = false
 let sleepTimer: Timer | undefined
 let blinkTimer: Timer | undefined
+let voiceOn = false
+let speaking = false
+let lastVoiceAt = 0
+let platform: string | undefined
+const voiced = new Set<string>()
 
 async function load($: EngineInterface, path: string): Promise<string> {
   const hit = files.get(path)
@@ -155,15 +201,63 @@ async function getManifest($: EngineInterface): Promise<Manifest> {
 const chance = (p: number) => Math.random() < p
 const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)] as T
 
+// The voice files are the person's own, made on their machine and never in
+// this repository: played by PowerShell on Windows (the engine's own player
+// plays nothing in a Windows terminal) and by afplay on macOS.
+async function voiceCommand($: EngineInterface, windows: string, macos: string): Promise<string[] | undefined> {
+  platform ??= (await $.session.info()).platform ?? 'unknown'
+  if (platform === 'windows') return ['powershell', '-NoProfile', '-NonInteractive', '-Command', windows]
+  if (platform === 'macos') return ['/bin/sh', '-c', macos]
+  return undefined
+}
+
+// How many voice files there are; undefined where no voice can be played.
+async function countVoices($: EngineInterface): Promise<number | undefined> {
+  const argv = await voiceCommand($, COUNT_WINDOWS, COUNT_MACOS)
+  if (argv === undefined) return undefined
+  const { stdout } = await $.process.run(argv, { timeoutMs: VOICE_TIMEOUT_MS })
+  return Number.parseInt(stdout.trim(), 10) || 0
+}
+
+// Says one of the files <stem>*.wav without waiting for it, unless the voice
+// is off, a line is still playing or has just played, or this one was said
+// this turn.
+function say($: EngineInterface, stem: string): void {
+  if (!voiceOn || speaking || voiced.has(stem)) return
+  if (Date.now() - lastVoiceAt < VOICE_GAP_MS) return
+  voiced.add(stem)
+  speaking = true
+  lastVoiceAt = Date.now()
+  void (async () => {
+    const argv = await voiceCommand($, PLAY_WINDOWS, PLAY_MACOS)
+    if (argv !== undefined) await $.process.run(argv, { env: { SHIORI_VOICE: `${stem}*.wav` }, timeoutMs: VOICE_TIMEOUT_MS })
+  })()
+    .catch(() => {})
+    .finally(() => {
+      speaking = false
+    })
+}
+
+function greeting(): string {
+  const hour = new Date().getHours()
+  if (hour >= 4 && hour < 11) return 'wave_morning'
+  if (hour >= 11 && hour < 18) return 'wave_day'
+  return 'wave_evening'
+}
+
 // A new picture is drawn only when the mood changes, never the same one twice
 // in a row for that mood; a special picture now and then stands in for it.
+// A changed mood says its line, if it has one.
 async function setMood($: EngineInterface, next: Mood, special?: Special): Promise<void> {
   if (special !== undefined) {
     shown = undefined
+    say($, special)
     await update($, face, () => ({ picture: `sp_${special}`, label: SPECIAL_LABEL[special], blink: false }))
     return
   }
   if (next === shown) return
+  const stem = next === 'wave' ? greeting() : VOICE_OF[next]
+  if (stem !== undefined && (stem !== AFTER_REPLY_VOICE || chance(VOICE_AFTER_REPLY))) say($, stem)
   const m = await getManifest($)
   const count = m.counts[next] ?? 1
   const last = picked.get(next)
@@ -207,8 +301,14 @@ function scheduleBlink($: EngineInterface): void {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'avatar', description: '詩織のアバターパネルを開く' })
+    await $.command.register({
+      name: 'avatar',
+      description: '詩織のアバターパネルを開く。voice で声のオン・オフ',
+      argumentHint: '[voice [on|off]]',
+    })
     void openPane($)
+    voiceOn = (await $.store.get('voice')) === true
+    voiced.clear()
     shown = undefined
     await setMood($, 'wave')
     scheduleBlink($)
@@ -216,7 +316,20 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'avatar' }, async $ => {
+  on('command.run', { command: 'avatar' }, async ($, e) => {
+    const [sub, value] = e.args.trim().split(/\s+/)
+    if (sub === 'voice') {
+      voiceOn = value === 'on' ? true : value === 'off' ? false : !voiceOn
+      await $.store.set('voice', voiceOn)
+      if (!voiceOn) return { text: '声をオフにしました。' }
+      const count = await countVoices($).catch(() => undefined)
+      if (count === undefined) return { text: '声をオンにしましたが、この環境では声を出せません(Windows と macOS のみ)。' }
+      if (count === 0) return { text: `声をオンにしましたが、${VOICE_DIR} に音声ファイル(.wav)がありません。` }
+      voiced.delete(AFTER_REPLY_VOICE)
+      lastVoiceAt = 0
+      say($, AFTER_REPLY_VOICE)
+      return { text: `声をオンにしました(音声 ${count} 本)。` }
+    }
     const opened = await openPane($)
     if (!opened.isPlaced) return { text: `アバターパネルはまだ表示できません(${opened.reason})。` }
 
@@ -232,6 +345,7 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
     sleepTimer?.cancel()
+    voiced.clear()
     errors = 0
     denials = 0
     tools = 0
