@@ -49,8 +49,8 @@ claude plugin install shiori-avatar --marketplace poporpepopo/shiori-avatar
 
 - 表情が変わったときに、短いセリフを声で鳴らせる。初めはオフで、`/avatar voice` で切り替える(`/avatar voice on` / `/avatar voice off` でも可)。設定は次のセッションにも引き継ぐ
 - 音声ファイルはこのリポジトリに入っていない。自分の PC で作り、`~/.claude/shiori-avatar/voice/`(Windows では `%USERPROFILE%\.claude\shiori-avatar\voice\`)に置く。ファイル名は `<表情>_<番号>.wav` などで、同じ表情のファイルが複数あればランダムに選ぶ
-- 声: 日本語の音声合成モデル [Irodori-TTS](https://github.com/Aratako/Irodori-TTS) v5(コード・重みとも MIT)で作る。特定の人やキャラクターの声ではなく、「明るく澄んだ響きを持つ、やや高めの若い女性の声。柔らかく、かすかに息が混じる。」という説明文から作った詩織のための声。その声で話した 1 本を見本(`~/.claude/shiori-avatar/reference.wav`)にして、全セリフを同じ声でそろえる。セリフごとに `[gentle, warm]` などのタグで話し方を付け、サ行の刺さる帯域(4〜10 kHz の 3 か所)はその瞬間だけ最大 7 dB 下げている
-- 作り方: Irodori-TTS を README どおりに入れ(`uv sync --extra cu128` など)、そのフォルダで `uv run --no-sync python <このリポジトリ>/tools/voice/make_voice.py` を実行すると、`tools/voice/lines.json` のセリフを WAV にして上のフォルダに書き出す。見本がなければ先に説明文から作る。同じ環境なら同じ音になる(乱数の種と、2 通りのうちどちらを使うかを `lines.json` に書いてある)。一部だけ作り直すときは `--only smile_1 cat`、サ行の抑え方は `--deess 4` のように変える。NVIDIA の GPU が要る
+- 声: 音声合成ソフト [VOICEVOX](https://voicevox.hiroshiba.jp/) の東北ずん子(**VOICEVOX:東北ずん子**)。生成した音声は[東北ずん子・ずんだもんプロジェクトの音源利用規約](https://zunko.jp/con_ongen_kiyaku.html)に従って使う(商用・非商用とも可、クレジットの表記が必要)。そのままだと子音が弱く「できました」が「行きました」のように聞こえることがあるので、全体を少しゆっくり(0.92 倍)にし、子音を 1.3 倍に伸ばし、抑揚を強め(1.54)にしている。抑揚が強すぎると聞き違えやすくなる「できました」「お茶にしませんか」「むう」は 1.32〜1.56 に抑え、「できました」は話し始めの「デ」が弱くなるので前の無音も 0.3 秒にしている。この設定で、全セリフが Faster-Whisper(large-v3)で正しく聞き取れることを確かめた。セリフごとに速さ・抑揚・音量も変えている。辞書のアクセントがずれる語(「よろしく」「目が回りそう」「途中だった」「どういたしまして」)は `lines.json` で直し、照れ笑いは平板だと語尾が上がって不自然なので「えへへっ」を頭高(エ↘へへっ)で短めに言わせている
+- 作り方: [VOICEVOX Engine](https://github.com/VOICEVOX/voicevox_engine/releases)(CPU 版で足りる)か VOICEVOX 本体を起動しておき、`python tools/voice/make_voice.py` を実行すると、`tools/voice/lines.json` のセリフを WAV にして上のフォルダに書き出す。Python の標準ライブラリだけで動き、エンジンは `http://127.0.0.1:50021` を使う(`--api` で変えられる)。同じセリフなら毎回同じ音になる。一部だけ作り直すときは `--only smile_1 cat`、別の VOICEVOX キャラクターで試すときは `--speaker 冥鳴ひまり` のように指定する(そのキャラクターにないスタイルは最初のスタイルで代える)。`lines.json` の `consonant`(子音を何倍に伸ばすか)と `pre` / `post`(前後の無音の秒数)で聞き取りやすさを、`phrases` の 3 つ目の値で句ごとの長さ(0.7 なら 7 割の時間で言う)を調整できる。別の声を使うときは、その声の利用規約とクレジットを確認する
 - 声が出る表情: 手を振る(時間帯で「おはようございます」「こんにちは」「こんばんは」)、返答のあと(3 回に 1 回くらい)、キラキラ・驚き・泣き・ほっ・焦り・しょんぼり・目が回る・むくれ・照れ・眠そう、特別な絵。読書中・考え中・集中のように頻繁に変わる表情では鳴らさない。同じセリフは 1 ターンに 1 回までで、セリフどうしは 4 秒以上あける
 - 鳴らし方: Windows は PowerShell(`System.Media.SoundPlayer`)、macOS は `afplay`。Claude Code の音声再生(`$.audio.play`)は Windows の端末では鳴らないため、外部コマンドで鳴らしている。ほかの OS では鳴らない
 
@@ -94,3 +94,5 @@ claude plugin install shiori-avatar --marketplace poporpepopo/shiori-avatar
 ## ライセンス
 
 [MIT](LICENSE)。コードと画像素材の両方に適用する。
+
+声は VOICEVOX:東北ずん子。音声ファイルはこのリポジトリに含まれず、MIT の対象でもない。各自が作った音声は[東北ずん子・ずんだもんプロジェクトの音源利用規約](https://zunko.jp/con_ongen_kiyaku.html)に従う。
