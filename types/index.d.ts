@@ -6,8 +6,11 @@ export type Mood =
 /** A rare picture that stands in for a mood now and then. */
 export type Special = 'tea' | 'cat' | 'cookie' | 'flower' | 'stretch' | 'nap'
 
-/** What the pane shows: the cells file stem, the line under it, and whether it has a blink frame. */
-export type Face = { picture: string; label: string; blink: boolean }
+/**
+ * What the pane shows: the cells file stem, the line under it, whether it has a blink frame,
+ * and whether the person asked for it by name (then buttons step through the pictures).
+ */
+export type Face = { picture: string; label: string; blink: boolean; isViewed?: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
