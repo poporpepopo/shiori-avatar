@@ -194,10 +194,52 @@ async function load($: EngineInterface, path: string): Promise<string> {
 
 // Each cell is a quadrant block: 2×2 dots, those the glyph covers in fg and
 // the rest in bg (bits: 1 upper left, 2 upper right, 4 lower left, 8 lower right).
+// A space covers none.
 const QUAD_MASK = new Map<number, number>([
+  [0x20, 0],
   [0x2598, 1], [0x259d, 2], [0x2580, 3], [0x2596, 4], [0x258c, 5], [0x259e, 6], [0x259b, 7], [0x2597, 8],
   [0x259a, 9], [0x2590, 10], [0x259c, 11], [0x2584, 12], [0x2599, 13], [0x259f, 14], [0x2588, 15],
 ])
+const GLYPH_OF = new Map([...QUAD_MASK].map(([glyph, mask]) => [mask, glyph]))
+
+// Some terminals (macOS Terminal among them) draw a quadrant glyph from the
+// font, which leaves a strip at the top of the cell (a sixth of it with SF
+// Mono) in the background colour; only the background fills the whole cell.
+// So a cell is written the way round that puts its upper dots' colour in the
+// background where they share one, and a cell of one colour is a space on it.
+// The dots are the same either way round (the glyph and its opposite are the
+// same cell with the colours swapped), so other terminals show no change. A
+// tie goes to the lower colour, so a pair is written one way round.
+function fitCell(mask: number, fg: number, bg: number): [number, number, number] {
+  const dots = [0, 1, 2, 3].map(dot => ((mask >> dot) & 1 ? fg : bg))
+  const [first, second] = [...new Set(dots)]
+  if (first === undefined || second === undefined) return [0x20, DEFAULT_COLOR, first ?? DEFAULT_COLOR]
+  let under: number
+  if (first === DEFAULT_COLOR || second === DEFAULT_COLOR) under = DEFAULT_COLOR
+  else if (dots[0] === dots[1]) under = dots[0] ?? first
+  else {
+    const firsts = dots.filter(c => c === first).length
+    under = firsts === 2 ? Math.min(first, second) : firsts > 2 ? first : second
+  }
+  const over = under === first ? second : first
+  const covered = dots.reduce((m, c, dot) => (c === over ? m | (1 << dot) : m), 0)
+  return [GLYPH_OF.get(covered) ?? 0x2588, over, under]
+}
+
+// A picture's cells, each written as fitCell puts it.
+async function loadCells($: EngineInterface, file: string): Promise<string> {
+  const path = `cells/${file}.txt`
+  const hit = files.get(path)
+  if (hit !== undefined) return hit
+  const words = new Uint32Array(Uint8Array.fromBase64(await $.fs.read(`${$.plugin.root}/assets/${path}`)).buffer)
+  for (let k = 0; k < words.length; k += 3) {
+    const mask = QUAD_MASK.get(words[k] ?? 0x20)
+    if (mask !== undefined) words.set(fitCell(mask, words[k + 1] ?? DEFAULT_COLOR, words[k + 2] ?? DEFAULT_COLOR), k)
+  }
+  const cells = new Uint8Array(words.buffer).toBase64()
+  files.set(path, cells)
+  return cells
+}
 
 // The desktop cannot draw a Raster, so the same cells are unpacked into RGBA
 // pixels: a cell `scale` pixels wide and twice that tall, so each of
@@ -241,12 +283,8 @@ async function getManifest($: EngineInterface): Promise<Manifest> {
 
 // A terminal paints at most 1024 colour pairs at once in its Rasters, and
 // counts each Raster's own, shared or not. So the gallery maps every colour to
-// the nearest of the manifest's 24, writes each pair one way round (the glyph
-// and its opposite are the same cell with the colours swapped), and draws the
-// pictures as one large Raster: some 300 pairs for all of them.
-const GLYPH_OF = new Map([...QUAD_MASK].map(([glyph, mask]) => [mask, glyph]))
-const FULL = 15
-
+// the nearest of the manifest's 24, writes each cell again as fitCell puts it,
+// and draws the pictures as one large Raster: some 500 pairs for all of them.
 function thumbWords(cells: string, palette: number[]): Uint32Array<ArrayBuffer> {
   const words = new Uint32Array(Uint8Array.fromBase64(cells).buffer)
   if (palette.length === 0) return words
@@ -272,11 +310,7 @@ function thumbWords(cells: string, palette: number[]): Uint32Array<ArrayBuffer> 
   for (let k = 0; k < words.length; k += 3) {
     const mask = QUAD_MASK.get(words[k] ?? 0x20)
     if (mask === undefined) continue
-    const fg = shared(words[k + 1] ?? DEFAULT_COLOR)
-    const bg = shared(words[k + 2] ?? DEFAULT_COLOR)
-    if (fg === bg || mask === FULL) words.set([GLYPH_OF.get(FULL) ?? 0x2588, fg, DEFAULT_COLOR], k)
-    else if (bg !== DEFAULT_COLOR && fg > bg) words.set([GLYPH_OF.get(FULL - mask) ?? 0x20, bg, fg], k)
-    else words.set([words[k] ?? 0x20, fg, bg], k)
+    words.set(fitCell(mask, shared(words[k + 1] ?? DEFAULT_COLOR), shared(words[k + 2] ?? DEFAULT_COLOR)), k)
   }
   return words
 }
@@ -419,7 +453,7 @@ async function stepPicture($: EngineInterface, file: string, step: 1 | -1): Prom
 async function loadThumb($: EngineInterface, m: Manifest, file: string): Promise<Uint32Array<ArrayBuffer>> {
   const hit = thumbs.get(file)
   if (hit !== undefined) return hit
-  const words = thumbWords(await load($, `cells/${file}_${SMALLEST}.txt`), (m.palette ?? []).map(c => Number.parseInt(c, 16)))
+  const words = thumbWords(await loadCells($, `${file}_${SMALLEST}`), (m.palette ?? []).map(c => Number.parseInt(c, 16)))
   thumbs.set(file, words)
   return words
 }
@@ -429,8 +463,8 @@ async function loadThumb($: EngineInterface, m: Manifest, file: string): Promise
 async function blink($: EngineInterface): Promise<void> {
   const at = mounted
   if (at === undefined || !at.blink) return
-  const closed = await load($, `cells/${at.picture}b_${at.width}.txt`)
-  const open = await load($, `cells/${at.picture}_${at.width}.txt`)
+  const closed = await loadCells($, `${at.picture}b_${at.width}`)
+  const open = await loadCells($, `${at.picture}_${at.width}`)
   const times = chance(1 / 6) ? 2 : 1
   for (let i = 0; i < times; i++) {
     if (mounted !== at) return
@@ -579,10 +613,10 @@ export const register: Register = on => {
         let picture = name
         let cells: string
         try {
-          cells = await load($, `cells/${picture}_${width}.txt`)
+          cells = await loadCells($, `${picture}_${width}`)
         } catch {
           picture = 'smile_0'
-          cells = await load($, `cells/${picture}_${width}.txt`)
+          cells = await loadCells($, `${picture}_${width}`)
         }
         mounted = { picture, width, blink: blink && picture === name }
         return (
@@ -605,7 +639,7 @@ export const register: Register = on => {
     mounted = undefined
     let rgba = pictures.get(name)
     if (rgba === undefined) {
-      const cells = await load($, `cells/${name}_${DESKTOP_SIZE}.txt`)
+      const cells = await loadCells($, `${name}_${DESKTOP_SIZE}`)
       rgba = wordsToRgba(new Uint32Array(Uint8Array.fromBase64(cells).buffer), DESKTOP_SIZE, DESKTOP_SCALE)
       pictures.set(name, rgba)
     }
